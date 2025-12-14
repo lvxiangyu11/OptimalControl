@@ -26,6 +26,7 @@ class DiffEqSMCParams:
     # Newton solver parameters
     max_newton_iters: int = 3
     newton_tol: float = 1e-6
+    newton_fallback_step: float = 0.1  # Fallback step size when Jacobian is singular
     
     # Switching control parameters
     K_switch: float = 1.0  # Gain for switching control
@@ -89,7 +90,7 @@ class SimplePendulumSimulator(DifferentiableSimulator):
     def forward(self, x: np.ndarray, u: np.ndarray, dt: float) -> np.ndarray:
         """Forward dynamics using semi-implicit Euler."""
         theta, theta_dot = x[0], x[1]
-        tau = u[0] if isinstance(u, np.ndarray) else u
+        tau = float(u[0]) if isinstance(u, np.ndarray) else float(u)
         
         # Compute acceleration
         theta_ddot = (-self.g / self.l * np.sin(theta) 
@@ -193,16 +194,18 @@ class DiffEqSMCController:
                 break
             
             # Compute Jacobian: ∂s/∂τ = (∂s/∂x)(∂x/∂τ)
-            ds_dx = self.sliding_surface.gradient_x(x_next, x_des)
-            dx_dtau = self.sim.jacobian_u(x, np.array([tau]), self.dt)
-            ds_dtau = ds_dx @ dx_dtau  # Chain rule
+            # ds_dx is (2,), dx_dtau is (2,1), result ds_dtau is (1,)
+            ds_dx = self.sliding_surface.gradient_x(x_next, x_des)  # shape: (2,)
+            dx_dtau = self.sim.jacobian_u(x, np.array([tau]), self.dt)  # shape: (2, 1)
+            ds_dtau = ds_dx @ dx_dtau  # Chain rule, result shape: (1,)
             
             # Newton update (with regularization for stability)
-            if abs(ds_dtau[0]) > 1e-10:
-                tau = tau - s / ds_dtau[0]
+            ds_dtau_scalar = float(ds_dtau[0]) if ds_dtau.ndim > 0 else float(ds_dtau)
+            if abs(ds_dtau_scalar) > 1e-10:
+                tau = tau - s / ds_dtau_scalar
             else:
-                # Fallback: small gradient step
-                tau = tau - 0.1 * np.sign(s)
+                # Fallback: configurable gradient step when Jacobian is near-singular
+                tau = tau - self.params.newton_fallback_step * np.sign(s)
         
         # Store for warm start
         self._prev_tau_eq = tau

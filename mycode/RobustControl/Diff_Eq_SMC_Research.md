@@ -49,7 +49,7 @@ $$\tau_{eq} = M(q)\ddot{q}_d + C(q,\dot{q})\dot{q} + g(q)$$
 
 Diff-Eq-SMC：
 ```
-τ_eq = argmin_τ ||s(f(x_k, τ))|| = 0  # 数值求解，使下一步滑模面为0
+τ_eq = argmin_τ ||s(f(x_k, τ))||²  # 数值求解，使下一步滑模面为0
 ```
 
 ### 2.2 算法框架
